@@ -1,8 +1,9 @@
 import { ApiError } from '../utils/ApiError.js';
 
 export const ROLES = Object.freeze({
-  FIELD_EMPLOYEE: 'FIELD_EMPLOYEE',
-  ADMIN: 'ADMIN'
+  SUPER_ADMIN: 'SUPER_ADMIN',
+  MASTER_ADMIN: 'MASTER_ADMIN',
+  FIELD_EMPLOYEE: 'FIELD_EMPLOYEE'
 });
 
 /**

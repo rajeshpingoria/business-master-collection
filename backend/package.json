@@ -10,10 +10,12 @@
     "start": "node src/server.js",
     "test": "node --test tests/**/*.test.js",
     "lint": "eslint src tests",
-    "db:migrate": "node ../database/scripts/migrate.js"
+    "db:migrate": "node ../database/scripts/migrate.js",
+    "setup:super-admin": "node src/cli/initSuperAdmin.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
