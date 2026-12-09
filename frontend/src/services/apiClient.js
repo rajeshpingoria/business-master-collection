@@ -63,6 +63,23 @@ apiClient.interceptors.request.use(async (config) => {
 
 let refreshPromise = null;
 
+export function refreshAuthSession() {
+  if (!refreshPromise) {
+    refreshPromise = apiClient
+      .post('/auth/refresh')
+      .then((res) => {
+        const newToken = res?.data?.accessToken || null;
+        setAccessToken(newToken);
+        return res;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+
+  return refreshPromise;
+}
+
 apiClient.interceptors.response.use(
   (response) => response.data,
   async (error) => {
@@ -78,20 +95,8 @@ apiClient.interceptors.response.use(
     if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
       try {
-        if (!refreshPromise) {
-          refreshPromise = apiClient
-            .post('/auth/refresh')
-            .then((res) => {
-              const newToken = res?.data?.accessToken || null;
-              setAccessToken(newToken);
-              return newToken;
-            })
-            .finally(() => {
-              refreshPromise = null;
-            });
-        }
-
-        const refreshedToken = await refreshPromise;
+        const res = await refreshAuthSession();
+        const refreshedToken = res?.data?.accessToken || null;
         if (refreshedToken) {
           originalRequest.headers.Authorization = `Bearer ${refreshedToken}`;
           return apiClient(originalRequest);

@@ -43,19 +43,35 @@ export const authRepository = {
     await pool.query('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?', [userId]);
   },
 
-  async createRefreshToken({ userId, tokenHash, familyId, expiresAt, createdIp, userAgent }) {
+  async createRefreshToken({
+    userId,
+    tokenHash,
+    familyId,
+    isPersistent = false,
+    expiresAt,
+    createdIp,
+    userAgent
+  }) {
     const pool = requirePool();
     await pool.query(
-      `INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at, created_ip, user_agent)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [userId, tokenHash, familyId, expiresAt, createdIp || null, userAgent || null]
+      `INSERT INTO refresh_tokens (user_id, token_hash, family_id, is_persistent, expires_at, created_ip, user_agent)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        tokenHash,
+        familyId,
+        isPersistent ? 1 : 0,
+        expiresAt,
+        createdIp || null,
+        userAgent || null
+      ]
     );
   },
 
   async findRefreshTokenByHash(tokenHash) {
     const pool = requirePool();
     const [rows] = await pool.query(
-      `SELECT id, user_id, token_hash, family_id, replaced_by_token_hash, expires_at, revoked_at, revoked_reason
+      `SELECT id, user_id, token_hash, family_id, is_persistent, replaced_by_token_hash, expires_at, revoked_at, revoked_reason
        FROM refresh_tokens
        WHERE token_hash = ?
        LIMIT 1`,
@@ -84,12 +100,13 @@ export const authRepository = {
       }
 
       await conn.query(
-        `INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at, created_ip, user_agent)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO refresh_tokens (user_id, token_hash, family_id, is_persistent, expires_at, created_ip, user_agent)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
           nextToken.userId,
           nextToken.tokenHash,
           nextToken.familyId,
+          nextToken.isPersistent ? 1 : 0,
           nextToken.expiresAt,
           nextToken.createdIp || null,
           nextToken.userAgent || null

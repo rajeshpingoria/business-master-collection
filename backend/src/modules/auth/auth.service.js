@@ -92,7 +92,8 @@ export function createAuthService({
       const rawRefreshToken = generateRefreshToken();
       const tokenHash = hashRefreshToken(rawRefreshToken);
       const familyId = crypto.randomUUID();
-      const ttlDays = rememberMe ? rememberMeDays : refreshDays;
+      const isPersistent = Boolean(rememberMe);
+      const ttlDays = isPersistent ? rememberMeDays : refreshDays;
       const maxAgeMs = ttlDays * 24 * 60 * 60 * 1000;
       const expiresAt = new Date(Date.now() + maxAgeMs);
 
@@ -100,6 +101,7 @@ export function createAuthService({
         userId: user.id,
         tokenHash,
         familyId,
+        isPersistent,
         expiresAt,
         createdIp: ipAddress,
         userAgent
@@ -113,14 +115,14 @@ export function createAuthService({
         status: 'SUCCESS',
         ipAddress,
         userAgent,
-        metadata: { role: user.role_code, rememberMe: Boolean(rememberMe) }
+        metadata: { role: user.role_code, rememberMe: isPersistent }
       });
 
       return {
         accessToken,
         refreshToken: rawRefreshToken,
-        refreshMaxAgeMs: maxAgeMs,
-        rememberMe: Boolean(rememberMe),
+        refreshMaxAgeMs: isPersistent ? maxAgeMs : null,
+        rememberMe: isPersistent,
         user: sanitizeUser(user)
       };
     },
@@ -154,7 +156,9 @@ export function createAuthService({
         );
       }
 
-      if (new Date(tokenRecord.expires_at).getTime() <= Date.now()) {
+      const originalExpiresAt = new Date(tokenRecord.expires_at);
+      const remainingMs = originalExpiresAt.getTime() - Date.now();
+      if (remainingMs <= 0) {
         await repository.revokeRefreshTokenByHash(tokenHash, 'EXPIRED');
         throw new ApiError(401, 'REFRESH_TOKEN_EXPIRED', 'Refresh session has expired');
       }
@@ -169,10 +173,9 @@ export function createAuthService({
         );
       }
 
+      const isPersistent = Boolean(tokenRecord.is_persistent);
       const nextRawRefreshToken = generateRefreshToken();
       const nextTokenHash = hashRefreshToken(nextRawRefreshToken);
-      const maxAgeMs = refreshDays * 24 * 60 * 60 * 1000;
-      const nextExpiresAt = new Date(Date.now() + maxAgeMs);
 
       await repository.rotateRefreshToken({
         currentTokenId: tokenRecord.id,
@@ -180,7 +183,8 @@ export function createAuthService({
           userId: user.id,
           tokenHash: nextTokenHash,
           familyId: tokenRecord.family_id,
-          expiresAt: nextExpiresAt,
+          isPersistent,
+          expiresAt: originalExpiresAt,
           createdIp: ipAddress,
           userAgent
         }
@@ -194,13 +198,14 @@ export function createAuthService({
         status: 'SUCCESS',
         ipAddress,
         userAgent,
-        metadata: { familyId: tokenRecord.family_id }
+        metadata: { familyId: tokenRecord.family_id, rememberMe: isPersistent }
       });
 
       return {
         accessToken,
         refreshToken: nextRawRefreshToken,
-        refreshMaxAgeMs: maxAgeMs,
+        refreshMaxAgeMs: isPersistent ? remainingMs : null,
+        rememberMe: isPersistent,
         user: sanitizeUser(user)
       };
     },

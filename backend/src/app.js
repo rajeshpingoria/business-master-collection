@@ -8,10 +8,13 @@ import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import healthRoutes from './modules/health/health.routes.js';
 
-export function createApp({ authRouterOptions } = {}) {
+export function createApp({ authRouterOptions, trustProxy = env.trustProxy } = {}) {
   const app = express();
 
   app.disable('x-powered-by');
+  if (trustProxy !== false) {
+    app.set('trust proxy', trustProxy);
+  }
   app.use(helmet());
 
   app.use(

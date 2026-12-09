@@ -38,7 +38,7 @@ const FEATURE_CARDS = [
 ];
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, connectionError } = useAuth();
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -198,13 +198,21 @@ export function LoginPage() {
               Access your enterprise workspace using your Employee ID or corporate email.
             </p>
 
-            {authError && (
+            {(authError || connectionError) && (
               <div
                 role="alert"
-                className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-xs sm:text-sm text-red-800"
+                className={`mt-5 flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs sm:text-sm ${
+                  authError
+                    ? 'border-red-200 bg-red-50 text-red-800'
+                    : 'border-amber-200 bg-amber-50 text-amber-900'
+                }`}
               >
-                <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
-                <span>{authError}</span>
+                <AlertCircle
+                  className={`h-4 w-4 shrink-0 mt-0.5 ${
+                    authError ? 'text-red-600' : 'text-amber-600'
+                  }`}
+                />
+                <span>{authError || connectionError}</span>
               </div>
             )}
 

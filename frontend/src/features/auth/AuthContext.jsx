@@ -1,28 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiClient, ensureCsrfToken, setAccessToken } from '../../services/apiClient.js';
+import {
+  apiClient,
+  ensureCsrfToken,
+  refreshAuthSession,
+  setAccessToken
+} from '../../services/apiClient.js';
+import { runSessionBootstrap } from './sessionBootstrap.js';
 import { AuthContext } from './useAuth.js';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  const [sessionStatus, setSessionStatus] = useState('initializing');
+  const [connectionError, setConnectionError] = useState(null);
 
   useEffect(() => {
     let active = true;
 
     async function bootstrapSession() {
-      try {
-        await ensureCsrfToken();
-        const res = await apiClient.post('/auth/refresh');
-        if (!active) return;
-        setAccessToken(res?.data?.accessToken || null);
-        setUser(res?.data?.user || null);
-      } catch {
-        if (!active) return;
-        setAccessToken(null);
-        setUser(null);
-      } finally {
-        if (active) setInitializing(false);
-      }
+      const outcome = await runSessionBootstrap({
+        ensureCsrf: ensureCsrfToken,
+        refreshSession: refreshAuthSession,
+        setToken: setAccessToken
+      });
+
+      if (!active) return;
+      setUser(outcome.user);
+      setSessionStatus(outcome.status);
+      setConnectionError(outcome.connectionError);
+      setInitializing(false);
     }
 
     bootstrapSession();
@@ -40,6 +46,8 @@ export function AuthProvider({ children }) {
     });
     setAccessToken(res?.data?.accessToken || null);
     setUser(res?.data?.user || null);
+    setSessionStatus('authenticated');
+    setConnectionError(null);
     return res?.data?.user;
   }, []);
 
@@ -50,6 +58,8 @@ export function AuthProvider({ children }) {
     } finally {
       setAccessToken(null);
       setUser(null);
+      setSessionStatus('anonymous');
+      setConnectionError(null);
     }
   }, []);
 
@@ -58,6 +68,8 @@ export function AuthProvider({ children }) {
       value={{
         user,
         initializing,
+        sessionStatus,
+        connectionError,
         isAuthenticated: Boolean(user),
         login,
         logout

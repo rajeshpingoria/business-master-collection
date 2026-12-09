@@ -4,7 +4,7 @@ import { sendSuccess } from '../../utils/ApiResponse.js';
 
 export const REFRESH_COOKIE_NAME = 'bmc_refresh_token';
 
-function buildRefreshCookieOptions(maxAgeMs, persistent = true) {
+function buildRefreshCookieOptions(maxAgeMs = null, persistent = false) {
   const options = {
     httpOnly: true,
     secure: env.cookieSecure,
@@ -12,7 +12,7 @@ function buildRefreshCookieOptions(maxAgeMs, persistent = true) {
     path: '/api/v1/auth'
   };
 
-  if (persistent && maxAgeMs) {
+  if (persistent && Number.isFinite(maxAgeMs) && maxAgeMs > 0) {
     options.maxAge = maxAgeMs;
   }
 
@@ -77,7 +77,7 @@ export function createAuthController(authService) {
         res.cookie(
           REFRESH_COOKIE_NAME,
           result.refreshToken,
-          buildRefreshCookieOptions(result.refreshMaxAgeMs, true)
+          buildRefreshCookieOptions(result.refreshMaxAgeMs, result.rememberMe)
         );
         setCsrfCookie(res);
 

@@ -58,12 +58,21 @@ function createInMemoryRepository() {
       if (user) user.last_login_at = new Date().toISOString();
     },
 
-    async createRefreshToken({ userId, tokenHash, familyId, expiresAt, createdIp, userAgent }) {
+    async createRefreshToken({
+      userId,
+      tokenHash,
+      familyId,
+      isPersistent = false,
+      expiresAt,
+      createdIp,
+      userAgent
+    }) {
       refreshTokens.push({
         id: nextTokenId++,
         user_id: userId,
         token_hash: tokenHash,
         family_id: familyId,
+        is_persistent: isPersistent,
         replaced_by_token_hash: null,
         expires_at: expiresAt,
         revoked_at: null,
@@ -91,6 +100,7 @@ function createInMemoryRepository() {
         user_id: nextToken.userId,
         token_hash: nextToken.tokenHash,
         family_id: nextToken.familyId,
+        is_persistent: Boolean(nextToken.isPersistent),
         replaced_by_token_hash: null,
         expires_at: nextToken.expiresAt,
         revoked_at: null,
@@ -200,7 +210,8 @@ describe('Phase 2.1 Authentication & RBAC Suite', () => {
     const app = createApp({
       authRouterOptions: {
         authService,
-        authenticateMiddleware
+        authenticateMiddleware,
+        loginLimiter: (_req, _res, next) => next()
       }
     });
 
@@ -493,5 +504,146 @@ describe('Phase 2.1 Authentication & RBAC Suite', () => {
         }),
       (err) => err.statusCode === 409 && err.code === 'SUPER_ADMIN_EXISTS'
     );
+  });
+
+  it('keeps Remember Me OFF as a non-persistent session cookie across login and multiple refreshes', async () => {
+    const { csrfToken, csrfCookie } = await fetchCsrfSession();
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `bmc_csrf_token=${csrfCookie}`,
+        'X-CSRF-Token': csrfToken
+      },
+      body: JSON.stringify({
+        identifier: 'EMP001',
+        password: 'Password@123',
+        rememberMe: false
+      })
+    });
+
+    const loginRefreshHeader = loginRes.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('bmc_refresh_token='));
+    assert.ok(loginRefreshHeader);
+    assert.equal(/max-age=/i.test(loginRefreshHeader), false);
+    assert.equal(/expires=/i.test(loginRefreshHeader), false);
+
+    const originalExpiresAt = new Date(repository.refreshTokens[0].expires_at).getTime();
+    let cookies = parseSetCookies(loginRes.headers.getSetCookie());
+
+    for (let i = 0; i < 2; i += 1) {
+      const refreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          Cookie: `bmc_csrf_token=${cookies.bmc_csrf_token}; bmc_refresh_token=${cookies.bmc_refresh_token}`,
+          'X-CSRF-Token': cookies.bmc_csrf_token
+        }
+      });
+      assert.equal(refreshRes.status, 200);
+      const refreshHeader = refreshRes.headers
+        .getSetCookie()
+        .find((c) => c.startsWith('bmc_refresh_token='));
+      assert.equal(/max-age=/i.test(refreshHeader), false);
+      assert.equal(/expires=/i.test(refreshHeader), false);
+      assert.equal(repository.refreshTokens.at(-1).is_persistent, false);
+      assert.equal(
+        new Date(repository.refreshTokens.at(-1).expires_at).getTime(),
+        originalExpiresAt
+      );
+      cookies = parseSetCookies(refreshRes.headers.getSetCookie());
+    }
+  });
+
+  it('preserves Remember Me ON 30-day persistence and original expiry across multiple refreshes', async () => {
+    const { csrfToken, csrfCookie } = await fetchCsrfSession();
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `bmc_csrf_token=${csrfCookie}`,
+        'X-CSRF-Token': csrfToken
+      },
+      body: JSON.stringify({
+        identifier: 'EMP001',
+        password: 'Password@123',
+        rememberMe: true
+      })
+    });
+
+    const loginRefreshHeader = loginRes.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('bmc_refresh_token='));
+    const loginMaxAgeMatch = loginRefreshHeader.match(/Max-Age=(\d+)/i);
+    assert.ok(loginMaxAgeMatch);
+    const loginMaxAgeSec = Number(loginMaxAgeMatch[1]);
+    assert.ok(loginMaxAgeSec > 29 * 24 * 60 * 60 && loginMaxAgeSec <= 30 * 24 * 60 * 60);
+
+    const originalExpiresAt = new Date(repository.refreshTokens[0].expires_at).getTime();
+    let cookies = parseSetCookies(loginRes.headers.getSetCookie());
+
+    // Simulate 5 days having passed by checking expiry preservation without resetting to 30 fresh days
+    await new Promise((r) => setTimeout(r, 15));
+
+    for (let i = 0; i < 2; i += 1) {
+      const refreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          Cookie: `bmc_csrf_token=${cookies.bmc_csrf_token}; bmc_refresh_token=${cookies.bmc_refresh_token}`,
+          'X-CSRF-Token': cookies.bmc_csrf_token
+        }
+      });
+      assert.equal(refreshRes.status, 200);
+      const refreshHeader = refreshRes.headers
+        .getSetCookie()
+        .find((c) => c.startsWith('bmc_refresh_token='));
+      const rotatedMaxAgeMatch = refreshHeader.match(/Max-Age=(\d+)/i);
+      assert.ok(rotatedMaxAgeMatch);
+      assert.ok(Number(rotatedMaxAgeMatch[1]) <= loginMaxAgeSec);
+      assert.equal(repository.refreshTokens.at(-1).is_persistent, true);
+      assert.equal(
+        new Date(repository.refreshTokens.at(-1).expires_at).getTime(),
+        originalExpiresAt
+      );
+      cookies = parseSetCookies(refreshRes.headers.getSetCookie());
+    }
+  });
+
+  it('rejects expired refresh tokens with 401 REFRESH_TOKEN_EXPIRED and revokes them', async () => {
+    const { csrfToken, csrfCookie } = await fetchCsrfSession();
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `bmc_csrf_token=${csrfCookie}`,
+        'X-CSRF-Token': csrfToken
+      },
+      body: JSON.stringify({
+        identifier: 'EMP001',
+        password: 'Password@123',
+        rememberMe: true
+      })
+    });
+    assert.equal(loginRes.status, 200);
+
+    // Force expiry in the repository to simulate an expired 30-day session
+    repository.refreshTokens[0].expires_at = new Date(Date.now() - 5000);
+    const cookies = parseSetCookies(loginRes.headers.getSetCookie());
+
+    const refreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        Cookie: `bmc_csrf_token=${cookies.bmc_csrf_token}; bmc_refresh_token=${cookies.bmc_refresh_token}`,
+        'X-CSRF-Token': cookies.bmc_csrf_token
+      }
+    });
+    const body = await refreshRes.json();
+
+    assert.equal(refreshRes.status, 401);
+    assert.equal(body.error.code, 'REFRESH_TOKEN_EXPIRED');
+    assert.equal(repository.refreshTokens[0].revoked_reason, 'EXPIRED');
   });
 });
