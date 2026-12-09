@@ -1,0 +1,26 @@
+import { ApiError } from '../utils/ApiError.js';
+
+export const ROLES = Object.freeze({
+  FIELD_EMPLOYEE: 'FIELD_EMPLOYEE',
+  ADMIN: 'ADMIN'
+});
+
+/**
+ * Enforces Role-Based Access Control on protected endpoints.
+ * @param  {...string} allowedRoles
+ */
+export function authorizeRoles(...allowedRoles) {
+  return (req, _res, next) => {
+    if (!req.user) {
+      return next(new ApiError(401, 'UNAUTHORIZED', 'Authentication required'));
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      return next(
+        new ApiError(403, 'FORBIDDEN', 'You do not have permission to perform this action')
+      );
+    }
+
+    return next();
+  };
+}
