@@ -10,6 +10,12 @@ function requirePool() {
 }
 
 export const authRepository = {
+  async getCurrentDatabaseName() {
+    const pool = requirePool();
+    const [rows] = await pool.query('SELECT DATABASE() AS database_name');
+    return rows[0]?.database_name || null;
+  },
+
   async findUserByIdentifier(identifier) {
     const pool = requirePool();
     const [rows] = await pool.query(
