@@ -125,7 +125,13 @@ const envSchema = z
   });
 
 export function parseEnv(rawEnv = process.env) {
-  const parsed = envSchema.safeParse(rawEnv);
+  const normalizedRawEnv = {
+    ...rawEnv,
+    JWT_ACCESS_SECRET: rawEnv.JWT_ACCESS_SECRET || rawEnv.JWT_SECRET || '',
+    JWT_ACCESS_EXPIRES_IN: rawEnv.JWT_ACCESS_EXPIRES_IN || rawEnv.JWT_ACCESS_TTL || '15m'
+  };
+
+  const parsed = envSchema.safeParse(normalizedRawEnv);
   if (!parsed.success) {
     const errors = parsed.error.flatten().fieldErrors;
     const error = new Error(`Invalid environment configuration: ${JSON.stringify(errors)}`);

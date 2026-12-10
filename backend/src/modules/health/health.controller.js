@@ -17,7 +17,10 @@ export function getLiveness(_req, res) {
 
 export async function getReadiness(_req, res) {
   const database = await checkDatabaseHealth();
-  const isReady = !database.configured || database.connected;
+  const isReady =
+    env.NODE_ENV === 'production'
+      ? database.connected
+      : !database.configured || database.connected;
 
   return sendSuccess(res, {
     statusCode: isReady ? 200 : 503,

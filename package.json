@@ -1,0 +1,14 @@
+{
+  "name": "business-master-collection",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Business Master Collection single-origin Hostinger deployment root",
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix backend install --omit=dev && npm --prefix frontend install --include=dev && npm --prefix frontend run build",
+    "start": "node backend/src/server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

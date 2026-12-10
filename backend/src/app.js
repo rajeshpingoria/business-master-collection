@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -8,7 +11,16 @@ import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import healthRoutes from './modules/health/health.routes.js';
 
-export function createApp({ authRouterOptions, trustProxy = env.trustProxy } = {}) {
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const defaultFrontendDistDir = path.resolve(__dirname, '../../frontend/dist');
+
+export function createApp({
+  authRouterOptions,
+  trustProxy = env.trustProxy,
+  serveFrontend = env.NODE_ENV === 'production',
+  frontendDistDir = defaultFrontendDistDir
+} = {}) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -44,6 +56,28 @@ export function createApp({ authRouterOptions, trustProxy = env.trustProxy } = {
 
   app.use('/api/v1/health', healthRoutes);
   app.use('/api/v1/auth', createAuthRouter(authRouterOptions));
+  app.use('/api', notFoundHandler);
+
+  const indexHtmlPath = path.join(frontendDistDir, 'index.html');
+  if (serveFrontend && fs.existsSync(indexHtmlPath)) {
+    app.use(
+      express.static(frontendDistDir, {
+        index: false,
+        maxAge: '1d'
+      })
+    );
+
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return next();
+      }
+      if (req.path.startsWith('/api')) {
+        return next();
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.sendFile(indexHtmlPath);
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

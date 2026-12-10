@@ -44,12 +44,14 @@ export async function checkDatabaseHealth() {
   try {
     const activePool = getPool();
     const start = performance.now();
-    await activePool.query('SELECT 1 AS ok');
+    const [[row]] = await activePool.query('SELECT DATABASE() AS db, VERSION() AS version');
     const latencyMs = Math.round(performance.now() - start);
     return {
       configured: true,
       connected: true,
-      latencyMs
+      latencyMs,
+      database: row?.db || null,
+      version: row?.version || null
     };
   } catch (error) {
     return {
